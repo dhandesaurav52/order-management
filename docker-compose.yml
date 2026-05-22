@@ -1,0 +1,67 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: signalx-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: signalx
+      POSTGRES_USER: signalx
+      POSTGRES_PASSWORD: signalxpassword
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signalx -d signalx"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://signalx:signalxpassword@postgres:5432/signalx?schema=public
+      FRONTEND_URL: http://localhost
+      JWT_SECRET: replace-with-strong-secret
+      JWT_EXPIRES_IN: 7d
+      CORS_ORIGIN: http://localhost
+      UPLOAD_DIR: /app/apps/api/uploads
+    volumes:
+      - ./apps/api/uploads:/app/apps/api/uploads
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      NEXT_PUBLIC_API_URL: http://localhost/api
+      NEXT_PUBLIC_SOCKET_URL: http://localhost
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: signalx-nginx
+    restart: unless-stopped
+    depends_on:
+      - web
+      - api
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  postgres-data:
+

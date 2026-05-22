@@ -1,0 +1,19 @@
+{
+  "name": "signalx-pro",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n shared,api,web -c cyan,green,magenta \"npm run dev --workspace @signalx-pro/shared\" \"npm run dev --workspace @signalx-pro/api\" \"npm run dev --workspace @signalx-pro/web\"",
+    "build": "npm run build --workspace @signalx-pro/shared && npm run prisma:generate --workspace @signalx-pro/api && npm run build --workspace @signalx-pro/api && npm run build --workspace @signalx-pro/web",
+    "seed": "npm run seed --workspace @signalx-pro/api",
+    "postinstall": "npm run prisma:generate --workspace @signalx-pro/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
+

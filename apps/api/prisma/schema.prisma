@@ -1,0 +1,323 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum SubscriptionPlan {
+  FREE
+  PREMIUM
+  VIP
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  CANCELED
+  PAST_DUE
+  INACTIVE
+}
+
+enum SignalType {
+  BUY
+  SELL
+}
+
+enum SignalStatus {
+  SCHEDULED
+  RUNNING
+  HIT_TP
+  HIT_SL
+  CLOSED
+  CANCELLED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum NotificationType {
+  SIGNAL
+  BROADCAST
+  SYSTEM
+  PAYMENT
+  SUPPORT
+}
+
+enum PaymentProvider {
+  STRIPE
+  RAZORPAY
+  MANUAL
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  CANCELED
+}
+
+enum ChatThreadStatus {
+  OPEN
+  PENDING
+  CLOSED
+}
+
+enum MessageSender {
+  USER
+  ADMIN
+  SYSTEM
+}
+
+model User {
+  id                 String              @id @default(cuid())
+  email              String              @unique
+  passwordHash       String?
+  fullName           String
+  avatarUrl          String?
+  role               Role                @default(USER)
+  emailVerified      Boolean             @default(false)
+  googleId           String?             @unique
+  firebaseUid        String?             @unique
+  phone              String?
+  locale             String              @default("en")
+  timezone           String              @default("UTC")
+  isActive           Boolean             @default(true)
+  pushToken          String?
+  referralCode       String              @unique
+  referredById       String?
+  referredBy         User?               @relation("UserReferrals", fields: [referredById], references: [id])
+  referrals          User[]              @relation("UserReferrals")
+  lastSeenAt         DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  subscription       Subscription?
+  createdSignals     Signal[]            @relation("SignalCreator")
+  payments           Payment[]
+  notifications      Notification[]
+  journalEntries     TradeJournalEntry[]
+  supportThreads     ChatThread[]
+  supportMessages    ChatMessage[]
+  bookmarks          SignalBookmark[]
+  likes              SignalLike[]
+  leaderboardEntries LeaderboardEntry[]
+  verificationTokens VerificationToken[]
+  passwordResetTokens PasswordResetToken[]
+
+  @@index([role, isActive])
+  @@index([lastSeenAt])
+}
+
+model Subscription {
+  id         String             @id @default(cuid())
+  userId     String             @unique
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan       SubscriptionPlan   @default(FREE)
+  status     SubscriptionStatus @default(TRIAL)
+  startedAt  DateTime           @default(now())
+  renewsAt   DateTime?
+  canceledAt DateTime?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+}
+
+model Payment {
+  id                String          @id @default(cuid())
+  userId            String
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan              SubscriptionPlan
+  provider          PaymentProvider
+  status            PaymentStatus   @default(PENDING)
+  amount            Float
+  currency          String          @default("USD")
+  providerOrderId   String?
+  providerPaymentId String?
+  checkoutUrl       String?
+  metadata          Json?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([provider, status])
+}
+
+model Signal {
+  id            String         @id @default(cuid())
+  pair          String
+  type          SignalType
+  entryPrice    Float
+  currentPrice  Float?
+  stopLoss      Float
+  takeProfit1   Float
+  takeProfit2   Float?
+  takeProfit3   Float?
+  confidence    Int
+  riskLevel     RiskLevel
+  chartImageUrl String?
+  voiceNoteUrl  String?
+  premiumOnly   Boolean        @default(false)
+  status        SignalStatus   @default(SCHEDULED)
+  notes         String?
+  scheduledFor  DateTime?
+  publishedAt   DateTime?
+  closedAt      DateTime?
+  resultPips    Float?
+  winRatio      Float          @default(0)
+  viewCount     Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  createdById   String
+  createdBy     User           @relation("SignalCreator", fields: [createdById], references: [id])
+  bookmarks     SignalBookmark[]
+  likes         SignalLike[]
+
+  @@index([pair, createdAt])
+  @@index([status, scheduledFor])
+  @@index([premiumOnly, publishedAt])
+}
+
+model SignalBookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  signalId  String
+  signal    Signal   @relation(fields: [signalId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, signalId])
+}
+
+model SignalLike {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  signalId  String
+  signal    Signal   @relation(fields: [signalId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, signalId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String
+  payload   Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+model ChatThread {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject    String
+  status     ChatThreadStatus @default(OPEN)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  messages   ChatMessage[]
+
+  @@index([userId, status, updatedAt])
+}
+
+model ChatMessage {
+  id           String        @id @default(cuid())
+  threadId      String
+  thread        ChatThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId      String
+  sender        User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  senderType    MessageSender
+  message       String
+  attachmentUrl String?
+  createdAt     DateTime      @default(now())
+
+  @@index([threadId, createdAt])
+}
+
+model TradeJournalEntry {
+  id         String     @id @default(cuid())
+  userId     String
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pair       String
+  direction  SignalType
+  entryPrice Float
+  exitPrice  Float
+  pnl        Float
+  notes      String
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+model VerificationToken {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token      String   @unique
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+}
+
+model PasswordResetToken {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token      String   @unique
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+}
+
+model LeaderboardEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score     Float    @default(0)
+  rank      Int      @default(0)
+  streak    Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId])
+  @@index([rank, score])
+}
+
+model EconomicNewsItem {
+  id          String   @id @default(cuid())
+  title       String
+  currency    String
+  impact      String
+  summary     String
+  publishedAt DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([publishedAt])
+}
+
+model TradingCalendarEvent {
+  id        String   @id @default(cuid())
+  title     String
+  pair      String
+  impact    String
+  eventAt   DateTime
+  createdAt DateTime @default(now())
+
+  @@index([eventAt])
+}
+
